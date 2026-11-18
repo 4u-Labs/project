@@ -66,6 +66,11 @@ body.light-theme {
   padding: 0;
 }
 
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 body {
   font-family: var(--font-main);
   background-color: var(--bg-app);
