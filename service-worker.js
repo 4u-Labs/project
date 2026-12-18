@@ -1,5 +1,6 @@
-// Service Worker para ProjectClone - Suporte Offline Completo
-const CACHE_NAME = 'projectclone-v2.0';
+// Service Worker para ProjectClone - Suporte Offline de ativos estáticos locais
+const CACHE_PREFIX = 'projectclone-';
+const CACHE_NAME = 'projectclone-v2.1';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -39,19 +40,27 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (event.request.headers && event.request.headers.get('Authorization')) return;
+  const url = new URL(event.request.url);
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('auth') ||
+    url.pathname.includes('mp_') ||
+    url.pathname.includes('paypal')
+  ) {
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
@@ -59,9 +68,12 @@ self.addEventListener('fetch', (event) => {
         fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse);
-              });
+              const cc = (networkResponse.headers.get('Cache-Control') || '').toLowerCase();
+              if (!cc.includes('no-store') && !cc.includes('private')) {
+                caches.open(CACHE_NAME).then((cache) => {
+                  cache.put(event.request, networkResponse);
+                });
+              }
             }
           })
           .catch(() => {});
@@ -71,6 +83,7 @@ self.addEventListener('fetch', (event) => {
         if (event.request.mode === 'navigate') {
           return caches.match('./index.php');
         }
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
       });
     })
   );

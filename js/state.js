@@ -120,6 +120,7 @@ const State = {
 
   recalculateAndSave() {
     ProjectEngine.recalculateAll({
+      project: this.project,
       tasks: this.tasks,
       resources: this.resources
     });
@@ -152,6 +153,7 @@ const State = {
     this.selectedTaskId = null;
 
     ProjectEngine.recalculateAll({
+      project: this.project,
       tasks: this.tasks,
       resources: this.resources
     });
@@ -314,12 +316,18 @@ const State = {
         task.milestone = false;
         task.end = ProjectEngine.addWorkDays(task.start, dur);
       }
-    }
-
-    // Ajusta duração se datas mudaram diretamente
-    if (('start' in changes || 'end' in changes) && !task.isSummary && !task.milestone) {
+    } else if ('end' in changes && !task.isSummary && !task.milestone) {
+      // Usuário editou End Date diretamente: preserva a nova data final e recalcula duração
       if (task.start && task.end) {
+        if (task.end < task.start) task.end = task.start;
         task.duration = ProjectEngine.countWorkDays(task.start, task.end);
+      }
+    } else if ('start' in changes && !task.isSummary) {
+      // Usuário mudou apenas Start Date: preserva duração e desloca End Date
+      if (task.milestone || task.duration === 0) {
+        task.end = task.start;
+      } else {
+        task.end = ProjectEngine.addWorkDays(task.start, Math.max(1, task.duration || 1));
       }
     }
 
@@ -445,7 +453,7 @@ const State = {
   },
 
   setView(view) {
-    if (['gantt', 'kanban', 'resources', 'dashboard', 'calendar', 'curvaS', 'portfolio'].includes(view)) {
+    if (['gantt', 'kanban', 'resources', 'dashboard', 'calendar', 'curvaS', 'portfolio', 'pert'].includes(view)) {
       this.project.view = view;
       this.eventBus.emit('viewChanged', view);
     }

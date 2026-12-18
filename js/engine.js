@@ -234,7 +234,8 @@ const ProjectEngine = {
     this.recomputeHierarchyAndWBS(tasks);
 
     // 2. Resolver Dependências e Restrições de Tarefas (Constraints)
-    this.resolveDependencies(tasks);
+    const projStart = (projectData && projectData.project && projectData.project.startDate) || null;
+    this.resolveDependencies(tasks, projStart);
 
     // 3. Roll-up de tarefas-resumo (datas mínimas, máximas, progresso e custos)
     this.rollupSummaries(tasks, projectData.resources || []);
@@ -286,87 +287,124 @@ const ProjectEngine = {
     return links;
   },
 
-  resolveDependencies(tasks) {
+  shiftWorkDays(dateStr, deltaWorkDays, customCal = null) {
+    let d = this.parseDate(dateStr);
+    if (!d || isNaN(d.getTime())) return dateStr;
+    if (deltaWorkDays === 0) return this.formatDate(this.getNextWorkDay(d, customCal));
+    const step = deltaWorkDays > 0 ? 1 : -1;
+    let remaining = Math.abs(deltaWorkDays);
+    while (remaining > 0) {
+      d.setDate(d.getDate() + step);
+      if (this.isWorkDay(d, customCal)) remaining--;
+    }
+    return this.formatDate(d);
+  },
+
+  countWorkDaysBetween(startStr, endStr, customCal = null) {
+    if (!startStr || !endStr) return 0;
+    if (startStr === endStr) return 0;
+    const sign = endStr >= startStr ? 1 : -1;
+    const a = sign > 0 ? this.parseDate(startStr) : this.parseDate(endStr);
+    const b = sign > 0 ? this.parseDate(endStr) : this.parseDate(startStr);
+    let count = 0;
+    const cur = new Date(a);
+    while (cur < b) {
+      cur.setDate(cur.getDate() + 1);
+      if (this.isWorkDay(cur, customCal)) count++;
+    }
+    return sign * count;
+  },
+
+  resolveDependencies(tasks, projectStartDate = null) {
     const map = new Map();
+    const leafTasks = tasks.filter(t => !t.isSummary);
     tasks.forEach(t => map.set(t.id, t));
 
-    for (let iter = 0; iter < 6; iter++) {
+    const fallbackStart = projectStartDate || (leafTasks[0] && leafTasks[0].start) || this.formatDate(new Date());
+
+    // Topological sort (Kahn) over leaf tasks so Forward Pass visits predecessors first
+    const inDegree = new Map();
+    const adj = new Map();
+    leafTasks.forEach(t => { inDegree.set(t.id, 0); adj.set(t.id, []); });
+    leafTasks.forEach(t => {
+      this.parsePredecessors(t.predecessors).forEach(link => {
+        if (map.has(link.id) && !map.get(link.id).isSummary && adj.has(link.id)) {
+          adj.get(link.id).push(t.id);
+          inDegree.set(t.id, (inDegree.get(t.id) || 0) + 1);
+        }
+      });
+    });
+
+    const queue = [];
+    leafTasks.forEach(t => { if ((inDegree.get(t.id) || 0) === 0) queue.push(t.id); });
+    const topoOrder = [];
+    while (queue.length) {
+      const id = queue.shift();
+      topoOrder.push(map.get(id));
+      (adj.get(id) || []).forEach(succId => {
+        inDegree.set(succId, inDegree.get(succId) - 1);
+        if (inDegree.get(succId) === 0) queue.push(succId);
+      });
+    }
+    // Append any remaining tasks (in case of cycle)
+    const seen = new Set(topoOrder.map(t => t.id));
+    leafTasks.forEach(t => { if (!seen.has(t.id)) topoOrder.push(t); });
+
+    for (let iter = 0; iter < 4; iter++) {
       let changed = false;
+      for (const task of topoOrder) {
+        const isMs = !!(task.milestone || task.duration === 0);
+        const dur = isMs ? 0 : Math.max(1, task.duration || 1);
+        const links = this.parsePredecessors(task.predecessors);
 
-      for (const task of tasks) {
-        if (task.isSummary) continue;
+        let earliestStart = links.length ? fallbackStart : (task.start || fallbackStart);
+        if (projectStartDate && earliestStart < projectStartDate) earliestStart = projectStartDate;
 
-        let earliestStart = task.start;
-
-        // Tratar Restrições Rígidas de Início (MSO - Must Start On)
         if (task.constraintType === 'MSO' && task.constraintDate) {
           earliestStart = task.constraintDate;
-        }
-
-        // Avaliar dependências
-        const links = this.parsePredecessors(task.predecessors);
-        if (links.length) {
+        } else {
           for (const link of links) {
             const pred = map.get(link.id);
-            if (!pred || !pred.end) continue;
-
-            let targetDate;
-            const predStart = this.parseDate(pred.start);
-            const predEnd = this.parseDate(pred.end);
+            if (!pred || !pred.start || !pred.end) continue;
+            const lag = link.lag || 0;
+            let reqStart = null;
 
             if (link.type === 'FS') {
-              const nextDay = new Date(predEnd);
-              nextDay.setDate(nextDay.getDate() + 1);
-              let d = this.getNextWorkDay(nextDay);
-              if (link.lag !== 0) {
-                d.setDate(d.getDate() + link.lag);
-                d = this.getNextWorkDay(d);
-              }
-              targetDate = this.formatDate(d);
+              const afterPred = this.shiftWorkDays(pred.end, 1 + lag);
+              reqStart = afterPred;
             } else if (link.type === 'SS') {
-              const d = new Date(predStart);
-              if (link.lag !== 0) {
-                d.setDate(d.getDate() + link.lag);
-                targetDate = this.formatDate(this.getNextWorkDay(d));
-              } else {
-                targetDate = this.formatDate(d);
-              }
+              reqStart = this.shiftWorkDays(pred.start, lag);
             } else if (link.type === 'FF') {
-              const d = new Date(predEnd);
-              if (link.lag !== 0) d.setDate(d.getDate() + link.lag);
-              targetDate = this.formatDate(this.getNextWorkDay(d));
-            } else {
-              targetDate = pred.end;
+              const reqFinish = this.shiftWorkDays(pred.end, lag);
+              reqStart = isMs ? reqFinish : this.subtractWorkDays(reqFinish, dur);
+            } else if (link.type === 'SF') {
+              const reqFinish = this.shiftWorkDays(pred.start, lag);
+              reqStart = isMs ? reqFinish : this.subtractWorkDays(reqFinish, dur);
             }
 
-            if (targetDate && targetDate > earliestStart) {
-              earliestStart = targetDate;
+            if (reqStart && reqStart > earliestStart) {
+              earliestStart = reqStart;
             }
           }
-        }
 
-        // Restrição SNET (Start No Earlier Than - Não iniciar antes de...)
-        if (task.constraintType === 'SNET' && task.constraintDate) {
-          if (task.constraintDate > earliestStart) {
+          if (task.constraintType === 'SNET' && task.constraintDate && task.constraintDate > earliestStart) {
             earliestStart = task.constraintDate;
           }
-        }
-
-        // Atraso de Nivelamento de Recursos (Leveling Delay)
-        if (task.levelingDelay && task.levelingDelay > 0 && task.baseStart) {
-          const delayStart = this.addWorkDays(task.baseStart, task.levelingDelay);
-          if (delayStart > earliestStart) {
-            earliestStart = delayStart;
+          if (task.levelingDelay && task.levelingDelay > 0 && task.baseStart) {
+            const delayStart = this.addWorkDays(task.baseStart, task.levelingDelay);
+            if (delayStart > earliestStart) earliestStart = delayStart;
           }
         }
 
-        if (earliestStart !== task.start) {
+        const newEnd = isMs ? earliestStart : this.addWorkDays(earliestStart, dur);
+        if (earliestStart !== task.start || newEnd !== task.end) {
           task.start = earliestStart;
-          task.end = this.addWorkDays(task.start, Math.max(1, task.duration || 1));
+          task.end = newEnd;
           changed = true;
         }
+        task.earlyStart = task.start;
+        task.earlyFinish = task.end;
       }
-
       if (!changed) break;
     }
   },
@@ -424,67 +462,131 @@ const ProjectEngine = {
     }
   },
 
-  // 4. Critical Path Method (CPM)
+  // 4. Critical Path Method (CPM: Forward & Backward Pass + Total/Free Slack)
   computeCriticalPath(tasks) {
     const leafTasks = tasks.filter(t => !t.isSummary);
     if (!leafTasks.length) return;
 
-    tasks.forEach(t => t.isCritical = false);
+    tasks.forEach(t => {
+      t.isCritical = false;
+      t.totalSlack = 0;
+      t.freeSlack = 0;
+    });
 
     const idMap = new Map();
     const successorsMap = new Map();
     leafTasks.forEach(t => {
       idMap.set(t.id, t);
       successorsMap.set(t.id, []);
+      t.earlyStart = t.start;
+      t.earlyFinish = t.end;
     });
 
     leafTasks.forEach(t => {
-      const preds = this.parsePredecessors(t.predecessors);
-      preds.forEach(p => {
+      this.parsePredecessors(t.predecessors).forEach(p => {
         if (successorsMap.has(p.id)) {
-          successorsMap.get(p.id).push(t.id);
+          successorsMap.get(p.id).push({ task: t, link: p });
         }
       });
     });
 
     let maxProjectEnd = '';
     leafTasks.forEach(t => {
-      if (!maxProjectEnd || t.end > maxProjectEnd) {
+      if (!maxProjectEnd || (t.end && t.end > maxProjectEnd)) {
         maxProjectEnd = t.end;
       }
     });
 
-    const criticalSet = new Set();
+    // Backward Pass
     leafTasks.forEach(t => {
-      if (t.end === maxProjectEnd) {
-        criticalSet.add(t.id);
-      }
+      t.lateFinish = (t.constraintType === 'FNLT' && t.constraintDate && t.constraintDate < maxProjectEnd)
+        ? t.constraintDate
+        : maxProjectEnd;
+      const isMs = !!(t.milestone || t.duration === 0);
+      const dur = isMs ? 0 : Math.max(1, t.duration || 1);
+      t.lateStart = isMs ? t.lateFinish : this.subtractWorkDays(t.lateFinish, dur);
     });
 
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      leafTasks.forEach(t => {
-        if (criticalSet.has(t.id)) {
-          const preds = this.parsePredecessors(t.predecessors);
-          preds.forEach(p => {
-            const predTask = idMap.get(p.id);
-            if (predTask && !criticalSet.has(predTask.id)) {
-              const daysDiff = this.countWorkDays(predTask.end, t.start);
-              if (daysDiff <= 2) {
-                criticalSet.add(predTask.id);
-                expanded = true;
-              }
+    for (let iter = 0; iter < leafTasks.length + 2; iter++) {
+      let changed = false;
+      for (let i = leafTasks.length - 1; i >= 0; i--) {
+        const t = leafTasks[i];
+        const isMs = !!(t.milestone || t.duration === 0);
+        const dur = isMs ? 0 : Math.max(1, t.duration || 1);
+        const succs = successorsMap.get(t.id) || [];
+
+        let minLF = (t.constraintType === 'FNLT' && t.constraintDate && t.constraintDate < maxProjectEnd)
+          ? t.constraintDate
+          : maxProjectEnd;
+        let minLS = isMs ? minLF : this.subtractWorkDays(minLF, dur);
+
+        succs.forEach(({ task: succ, link }) => {
+          const lag = link.lag || 0;
+          if (link.type === 'FS') {
+            const reqLF = this.shiftWorkDays(succ.lateStart, -(1 + lag));
+            if (reqLF < minLF) {
+              minLF = reqLF;
+              minLS = isMs ? minLF : this.subtractWorkDays(minLF, dur);
             }
-          });
+          } else if (link.type === 'SS') {
+            const reqLS = this.shiftWorkDays(succ.lateStart, -lag);
+            if (reqLS < minLS) {
+              minLS = reqLS;
+              minLF = isMs ? minLS : this.addWorkDays(minLS, dur);
+            }
+          } else if (link.type === 'FF') {
+            const reqLF = this.shiftWorkDays(succ.lateFinish, -lag);
+            if (reqLF < minLF) {
+              minLF = reqLF;
+              minLS = isMs ? minLF : this.subtractWorkDays(minLF, dur);
+            }
+          } else if (link.type === 'SF') {
+            const reqLS = this.shiftWorkDays(succ.lateFinish, -lag);
+            if (reqLS < minLS) {
+              minLS = reqLS;
+              minLF = isMs ? minLS : this.addWorkDays(minLS, dur);
+            }
+          }
+        });
+
+        if (minLF !== t.lateFinish || minLS !== t.lateStart) {
+          t.lateFinish = minLF;
+          t.lateStart = minLS;
+          changed = true;
         }
-      });
+      }
+      if (!changed) break;
     }
 
+    // Total Slack, Free Slack & Critical Flag
     leafTasks.forEach(t => {
-      if (criticalSet.has(t.id)) {
-        t.isCritical = true;
+      t.totalSlack = this.countWorkDaysBetween(t.earlyStart, t.lateStart);
+      const succs = successorsMap.get(t.id) || [];
+      if (!succs.length) {
+        t.freeSlack = this.countWorkDaysBetween(t.earlyFinish, maxProjectEnd);
+      } else {
+        let minFree = Infinity;
+        succs.forEach(({ task: succ, link }) => {
+          const lag = link.lag || 0;
+          let fsVal = 0;
+          if (link.type === 'FS') {
+            const minSuccStart = this.shiftWorkDays(t.earlyFinish, 1 + lag);
+            fsVal = this.countWorkDaysBetween(minSuccStart, succ.earlyStart);
+          } else if (link.type === 'SS') {
+            const minSuccStart = this.shiftWorkDays(t.earlyStart, lag);
+            fsVal = this.countWorkDaysBetween(minSuccStart, succ.earlyStart);
+          } else if (link.type === 'FF') {
+            const minSuccFinish = this.shiftWorkDays(t.earlyFinish, lag);
+            fsVal = this.countWorkDaysBetween(minSuccFinish, succ.earlyFinish);
+          } else if (link.type === 'SF') {
+            const minSuccFinish = this.shiftWorkDays(t.earlyStart, lag);
+            fsVal = this.countWorkDaysBetween(minSuccFinish, succ.earlyFinish);
+          }
+          if (fsVal < minFree) minFree = fsVal;
+        });
+        t.freeSlack = Number.isFinite(minFree) ? Math.max(0, minFree) : 0;
       }
+      t.isCritical = t.totalSlack <= 0;
     });
 
     tasks.forEach(t => {

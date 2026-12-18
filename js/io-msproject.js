@@ -3,13 +3,16 @@
  */
 
 const ProjectIO = {
-  // 1. Exportar para Microsoft Project XML
+  // 1. Exportar para Microsoft Project XML (MSPDI)
   exportMsProjectXml() {
     const project = State.project;
     const tasks = State.tasks || [];
+    const resources = State.resources || [];
 
     const nowIso = new Date().toISOString();
     const projStart = (project.startDate || tasks[0]?.start || ProjectEngine.formatDate(new Date())) + 'T08:00:00';
+    const calSettings = project.calendarSettings || { workDays: [1, 2, 3, 4, 5], customHolidays: [] };
+    const activeWorkDays = Array.isArray(calSettings.workDays) ? calSettings.workDays : [1, 2, 3, 4, 5];
 
     let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`;
     xml += `<Project xmlns="http://schemas.microsoft.com/project">\n`;
@@ -20,11 +23,47 @@ const ProjectIO = {
     xml += `  <StartDate>${projStart}</StartDate>\n`;
     xml += `  <ScheduleFromStart>1</ScheduleFromStart>\n`;
     xml += `  <CalendarUID>1</CalendarUID>\n`;
+    xml += `  <CurrencyCode>${this.escapeXml(project.currency || 'BRL')}</CurrencyCode>\n`;
+
+    // Calendários
+    xml += `  <Calendars>\n`;
+    xml += `    <Calendar>\n`;
+    xml += `      <UID>1</UID>\n`;
+    xml += `      <Name>Padrão</Name>\n`;
+    xml += `      <IsBaseCalendar>1</IsBaseCalendar>\n`;
+    xml += `      <WeekDays>\n`;
+    for (let jsDay = 0; jsDay <= 6; jsDay++) {
+      const mspDayType = jsDay + 1; // 1=Dom .. 7=Sáb
+      const isWorking = activeWorkDays.includes(jsDay) ? 1 : 0;
+      xml += `        <WeekDay><DayType>${mspDayType}</DayType><DayWorking>${isWorking}</DayWorking></WeekDay>\n`;
+    }
+    xml += `      </WeekDays>\n`;
+    if (Array.isArray(calSettings.customHolidays) && calSettings.customHolidays.length) {
+      xml += `      <Exceptions>\n`;
+      calSettings.customHolidays.forEach((hDate, idx) => {
+        xml += `        <Exception><EnteredByOccurrences>0</EnteredByOccurrences><TimePeriod><FromDate>${hDate}T00:00:00</FromDate><ToDate>${hDate}T23:59:00</ToDate></TimePeriod><Occurrences>1</Occurrences><Name>Feriado ${idx + 1}</Name><Type>1</Type><DayWorking>0</DayWorking></Exception>\n`;
+      });
+      xml += `      </Exceptions>\n`;
+    }
+    xml += `    </Calendar>\n`;
+    xml += `  </Calendars>\n`;
+
     xml += `  <Tasks>\n`;
+    // Tarefa resumo raiz padrão MSPDI (UID=0)
+    const rootFinish = tasks.reduce((max, t) => (!max || (t.end && t.end > max)) ? t.end : max, project.startDate || ProjectEngine.formatDate(new Date()));
+    xml += `    <Task>\n`;
+    xml += `      <UID>0</UID>\n`;
+    xml += `      <ID>0</ID>\n`;
+    xml += `      <Name>${this.escapeXml(project.name)}</Name>\n`;
+    xml += `      <OutlineLevel>0</OutlineLevel>\n`;
+    xml += `      <Start>${projStart}</Start>\n`;
+    xml += `      <Finish>${rootFinish}T17:00:00</Finish>\n`;
+    xml += `      <Summary>1</Summary>\n`;
+    xml += `    </Task>\n`;
 
     tasks.forEach(t => {
-      const durHours = (t.duration || 0) * (ProjectEngine.hoursPerDay || 8);
       const isMilestone = t.milestone || t.duration === 0 ? 1 : 0;
+      const durHours = isMilestone ? 0 : (t.duration || 0) * (ProjectEngine.hoursPerDay || 8);
       const isSummary = t.isSummary ? 1 : 0;
       const level = (t.level || 0) + 1;
       const startIso = (t.start || ProjectEngine.formatDate(new Date())) + 'T08:00:00';
@@ -35,27 +74,42 @@ const ProjectIO = {
       xml += `      <ID>${t.id}</ID>\n`;
       xml += `      <Name>${this.escapeXml(t.name)}</Name>\n`;
       xml += `      <OutlineLevel>${level}</OutlineLevel>\n`;
-      xml += `      <OutlineNumber>${t.wbs || t.id}</OutlineNumber>\n`;
+      xml += `      <OutlineNumber>${this.escapeXml(String(t.wbs || t.id))}</OutlineNumber>\n`;
       xml += `      <Start>${startIso}</Start>\n`;
       xml += `      <Finish>${finishIso}</Finish>\n`;
       xml += `      <Duration>PT${durHours}H0M0S</Duration>\n`;
       xml += `      <PercentComplete>${t.progress || 0}</PercentComplete>\n`;
       xml += `      <Milestone>${isMilestone}</Milestone>\n`;
       xml += `      <Summary>${isSummary}</Summary>\n`;
+      if (t.cost != null) xml += `      <Cost>${Number(t.cost).toFixed(2)}</Cost>\n`;
+
+      if (t.baselineStart && t.baselineEnd) {
+        const baseDurHours = isMilestone ? 0 : ProjectEngine.countWorkDays(t.baselineStart, t.baselineEnd) * (ProjectEngine.hoursPerDay || 8);
+        xml += `      <Baseline>\n`;
+        xml += `        <Number>0</Number>\n`;
+        xml += `        <Start>${t.baselineStart}T08:00:00</Start>\n`;
+        xml += `        <Finish>${t.baselineEnd}T17:00:00</Finish>\n`;
+        xml += `        <Duration>PT${baseDurHours}H0M0S</Duration>\n`;
+        xml += `      </Baseline>\n`;
+      }
 
       if (t.predecessors) {
         const preds = ProjectEngine.parsePredecessors(t.predecessors);
         preds.forEach(p => {
-          let linkType = 1; // 1 = Finish-to-Start (FS)
-          if (p.type === 'SS') linkType = 2;
-          else if (p.type === 'FF') linkType = 3;
-          else if (p.type === 'SF') linkType = 0;
+          // Padrão MS Project XML: 0=FF, 1=FS, 2=SF, 3=SS
+          let linkType = 1;
+          if (p.type === 'FF') linkType = 0;
+          else if (p.type === 'SF') linkType = 2;
+          else if (p.type === 'SS') linkType = 3;
 
           xml += `      <PredecessorLink>\n`;
           xml += `        <PredecessorUID>${p.id}</PredecessorUID>\n`;
           xml += `        <Type>${linkType}</Type>\n`;
           xml += `        <CrossProject>0</CrossProject>\n`;
-          if (p.lag) xml += `        <LinkLag>${p.lag * 480}</LinkLag>\n`; // em minutos
+          if (p.lag) {
+            xml += `        <LinkLag>${p.lag * 4800}</LinkLag>\n`; // décimos de minuto (4800 = 1 dia de 8h)
+            xml += `        <LagFormat>7</LagFormat>\n`;
+          }
           xml += `      </PredecessorLink>\n`;
         });
       }
@@ -64,20 +118,51 @@ const ProjectIO = {
     });
 
     xml += `  </Tasks>\n`;
+
+    // Recursos
+    xml += `  <Resources>\n`;
+    resources.forEach(r => {
+      xml += `    <Resource>\n`;
+      xml += `      <UID>${r.id}</UID>\n`;
+      xml += `      <ID>${r.id}</ID>\n`;
+      xml += `      <Name>${this.escapeXml(r.name)}</Name>\n`;
+      xml += `      <Type>1</Type>\n`;
+      if (r.role) xml += `      <Group>${this.escapeXml(r.role)}</Group>\n`;
+      xml += `      <StandardRate>${Number(r.costRate || 0).toFixed(2)}</StandardRate>\n`;
+      xml += `      <StandardRateFormat>2</StandardRateFormat>\n`;
+      xml += `      <MaxUnits>${Number((r.maxUnits != null ? r.maxUnits : 100) / 100).toFixed(2)}</MaxUnits>\n`;
+      xml += `    </Resource>\n`;
+    });
+    xml += `  </Resources>\n`;
+
+    // Atribuições
+    xml += `  <Assignments>\n`;
+    let assignUid = 1;
+    tasks.forEach(t => {
+      (t.resourceIds || []).forEach(resId => {
+        xml += `    <Assignment>\n`;
+        xml += `      <UID>${assignUid++}</UID>\n`;
+        xml += `      <TaskUID>${t.id}</TaskUID>\n`;
+        xml += `      <ResourceUID>${resId}</ResourceUID>\n`;
+        xml += `      <Units>1</Units>\n`;
+        xml += `    </Assignment>\n`;
+      });
+    });
+    xml += `  </Assignments>\n`;
     xml += `</Project>\n`;
 
     this.downloadFile(xml, `${this.slugify(project.name)}.xml`, 'application/xml');
     if (window.App) window.App.showToast(I18N.t('msgXmlExported'));
   },
 
-  // 2. Importar do Microsoft Project XML
+  // 2. Importar do Microsoft Project XML (MSPDI)
   importMsProjectXml(fileContent) {
     try {
       const parser = new DOMParser();
       const xmlDoc = parser.parseFromString(fileContent, 'text/xml');
 
       const nameEl = xmlDoc.querySelector('Project > Name');
-      const startEl = xmlDoc.querySelector('Project > StartDate');
+      const currencyEl = xmlDoc.querySelector('Project > CurrencyCode');
       const taskEls = xmlDoc.querySelectorAll('Tasks > Task');
 
       if (!taskEls.length) {
@@ -85,69 +170,157 @@ const ProjectIO = {
         return;
       }
 
+      // Calendário
+      const calendarSettings = {
+        useNationalHolidays: true,
+        workDays: [1, 2, 3, 4, 5],
+        customHolidays: []
+      };
+      const firstCal = xmlDoc.querySelector('Calendars > Calendar');
+      if (firstCal) {
+        const parsedWorkDays = [];
+        firstCal.querySelectorAll('WeekDays > WeekDay').forEach(wd => {
+          const dt = parseInt(wd.querySelector('DayType')?.textContent || '0', 10);
+          const dw = wd.querySelector('DayWorking')?.textContent;
+          if (dt >= 1 && dt <= 7 && dw === '1') {
+            parsedWorkDays.push(dt - 1);
+          }
+        });
+        if (parsedWorkDays.length) calendarSettings.workDays = parsedWorkDays;
+        firstCal.querySelectorAll('Exceptions > Exception').forEach(ex => {
+          const dw = ex.querySelector('DayWorking')?.textContent;
+          const fromDate = ex.querySelector('TimePeriod > FromDate')?.textContent?.substring(0, 10);
+          if (dw === '0' && fromDate && !calendarSettings.customHolidays.includes(fromDate)) {
+            calendarSettings.customHolidays.push(fromDate);
+          }
+        });
+      }
+
+      // Recursos
+      const importedResources = [];
+      xmlDoc.querySelectorAll('Resources > Resource').forEach(rEl => {
+        const uid = parseInt(rEl.querySelector('UID')?.textContent || '-1', 10);
+        const rName = rEl.querySelector('Name')?.textContent?.trim();
+        if (uid <= 0 || !rName) return;
+        const rate = parseFloat(rEl.querySelector('StandardRate')?.textContent || '0') || 0;
+        const maxUnits = Math.round((parseFloat(rEl.querySelector('MaxUnits')?.textContent || '1') || 1) * 100);
+        const role = rEl.querySelector('Group')?.textContent?.trim() || 'Recurso';
+        importedResources.push({
+          id: uid,
+          name: rName,
+          role,
+          costRate: rate,
+          maxUnits,
+          color: '#3b82f6'
+        });
+      });
+
+      // Atribuições TaskUID -> ResourceUID[]
+      const assignMap = new Map();
+      xmlDoc.querySelectorAll('Assignments > Assignment').forEach(aEl => {
+        const tUid = parseInt(aEl.querySelector('TaskUID')?.textContent || '-1', 10);
+        const rUid = parseInt(aEl.querySelector('ResourceUID')?.textContent || '-1', 10);
+        if (tUid > 0 && rUid > 0) {
+          if (!assignMap.has(tUid)) assignMap.set(tUid, []);
+          const arr = assignMap.get(tUid);
+          if (!arr.includes(rUid)) arr.push(rUid);
+        }
+      });
+
       const importedTasks = [];
       let minStart = '';
+      let hasBaseline = false;
 
       taskEls.forEach(el => {
         const uidEl = el.querySelector('UID');
-        const nameEl = el.querySelector('Name');
+        const tNameEl = el.querySelector('Name');
         const startVal = el.querySelector('Start')?.textContent || '';
         const finishVal = el.querySelector('Finish')?.textContent || '';
+        const durVal = el.querySelector('Duration')?.textContent || '';
         const outlineEl = el.querySelector('OutlineLevel');
         const pctEl = el.querySelector('PercentComplete');
         const msEl = el.querySelector('Milestone');
+        const costEl = el.querySelector('Cost');
 
-        if (!uidEl || !nameEl) return;
+        if (!uidEl || !tNameEl) return;
 
         const uid = parseInt(uidEl.textContent, 10);
-        const name = nameEl.textContent.trim();
+        if (uid === 0) return; // Ignora tarefa resumo raiz do projeto (UID=0)
+
+        const name = tNameEl.textContent.trim();
         const start = startVal.substring(0, 10);
         const end = finishVal.substring(0, 10);
         const level = Math.max(0, (parseInt(outlineEl?.textContent, 10) || 1) - 1);
         const progress = parseInt(pctEl?.textContent, 10) || 0;
-        const milestone = msEl?.textContent === '1';
+        const isZeroDur = /^PT0H0M0S$/i.test(durVal.trim());
+        const milestone = msEl?.textContent === '1' || isZeroDur;
 
-        // Predecessoras
+        // Baseline
+        const blEl = el.querySelector('Baseline');
+        const blStart = blEl?.querySelector('Start')?.textContent?.substring(0, 10) || null;
+        const blEnd = blEl?.querySelector('Finish')?.textContent?.substring(0, 10) || null;
+        if (blStart && blEnd) hasBaseline = true;
+
+        // Predecessoras (0=FF, 1=FS, 2=SF, 3=SS) + LinkLag
         const predLinks = el.querySelectorAll('PredecessorLink');
         const predsList = [];
         predLinks.forEach(pl => {
           const pUid = pl.querySelector('PredecessorUID')?.textContent;
           const pType = pl.querySelector('Type')?.textContent;
-          if (pUid) {
+          const rawLag = parseInt(pl.querySelector('LinkLag')?.textContent || '0', 10) || 0;
+          const lagFmt = parseInt(pl.querySelector('LagFormat')?.textContent || '7', 10);
+          if (pUid && pUid !== '0') {
             let tStr = 'FS';
-            if (pType === '2') tStr = 'SS';
-            else if (pType === '3') tStr = 'FF';
-            else if (pType === '0') tStr = 'SF';
-            predsList.push(`${pUid}${tStr}`);
+            if (pType === '0') tStr = 'FF';
+            else if (pType === '2') tStr = 'SF';
+            else if (pType === '3') tStr = 'SS';
+            const lagDays = lagFmt === 5 ? Math.round(rawLag / 480) : Math.round(rawLag / 4800);
+            const lagSuffix = lagDays > 0 ? `+${lagDays}` : (lagDays < 0 ? `${lagDays}` : '');
+            predsList.push(`${pUid}${tStr}${lagSuffix}`);
           }
         });
 
         if (start && (!minStart || start < minStart)) minStart = start;
 
-        importedTasks.push({
+        let duration = milestone ? 0 : ProjectEngine.countWorkDays(start, end || start);
+        if (!milestone && durVal) {
+          const hm = durVal.match(/^PT(\d+)H/i);
+          if (hm && (!start || !end)) {
+            duration = Math.max(1, Math.round(parseInt(hm[1], 10) / (ProjectEngine.hoursPerDay || 8)));
+          }
+        }
+
+        const taskObj = {
           id: uid,
           name,
           start: start || minStart || ProjectEngine.formatDate(new Date()),
-          end: end || start,
-          duration: ProjectEngine.countWorkDays(start, end),
+          end: milestone ? (start || minStart) : (end || start),
+          duration,
           progress,
           level,
           milestone,
           predecessors: predsList.join(', '),
-          resourceIds: []
-        });
+          resourceIds: assignMap.get(uid) || []
+        };
+        if (costEl && costEl.textContent) taskObj.cost = parseFloat(costEl.textContent) || 0;
+        if (blStart && blEnd) {
+          taskObj.baselineStart = blStart;
+          taskObj.baselineEnd = blEnd;
+        }
+        importedTasks.push(taskObj);
       });
 
       const newProjData = {
         project: {
-          name: nameEl?.textContent || 'Projeto Importado (MS Project)',
+          name: nameEl?.textContent || 'Projeto Importado (MS Project XML)',
           startDate: minStart || ProjectEngine.formatDate(new Date()),
-          currency: 'BRL',
-          baselineSaved: false,
-          showCriticalPath: true
+          currency: currencyEl?.textContent?.trim() || 'BRL',
+          baselineSaved: hasBaseline,
+          showCriticalPath: true,
+          calendarSettings
         },
         tasks: importedTasks,
-        resources: State.resources || []
+        resources: importedResources.length ? importedResources : (State.resources || [])
       };
 
       State.loadProject(newProjData, true);

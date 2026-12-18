@@ -26,7 +26,7 @@
         },
 
         isEn() {
-            return (global.I18N && global.I18N.lang === 'en') || localStorage.getItem('office_lang') === 'en';
+            return (global.I18N && global.I18N.currentLang === 'en') || localStorage.getItem('officeclone_lang') === 'en' || localStorage.getItem('office_lang') === 'en' || localStorage.getItem('4u_lang') === 'en';
         },
         t(pt, en) { return this.isEn() ? en : pt; },
 

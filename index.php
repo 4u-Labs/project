@@ -601,8 +601,8 @@ $assetVer = time();
           <li>📌 Comparação visual com <strong>Linha de Base (Baseline)</strong>.</li>
           <li>📋 Quadro Kanban sincronizado em tempo real.</li>
           <li>👥 Gestão de Recursos e Custos orçados.</li>
-          <li>📐 Totalmente compatível com arquivos XML do <strong>Microsoft Project</strong>.</li>
-          <li>💾 Modo PWA com funcionamento 100% offline.</li>
+          <li>📐 Importação e exportação no formato aberto <strong>XML (MSPDI)</strong> do Microsoft Project (não lê binário .mpp).</li>
+          <li>💾 Armazenamento local automático e suporte PWA para consulta offline.</li>
         </ul>
 
         <div style="background: var(--bg-panel); padding: 10px; border-radius: 6px; font-size: 0.8rem; margin-top: 10px;">
@@ -643,7 +643,7 @@ $assetVer = time();
               <span class="ai-free-pill" data-ai-pill>✅ IA Local 100% Gratuita</span>
               <select id="aiEngineSelect" class="ai-engine-select" aria-label="Motor de Inteligência Artificial"></select>
             </div>
-            <div id="aiEngineHint" class="ai-engine-hint">100% gratuito e offline: roda na hora no seu computador sem API, sem login e sem limites.</div>
+            <div id="aiEngineHint" class="ai-engine-hint">Roda localmente no navegador por regras e templates, sem API externa e sem login obrigatório.</div>
           </div>
 
           <!-- Sugestões Rápidas -->
