@@ -83,7 +83,7 @@ const ProjectEngine = {
     return list;
   },
 
-  isHoliday(date) {
+  isHoliday(date, customCal = null) {
     if (!date) return false;
     const d = (date instanceof Date) ? date : this.parseDate(date);
     if (!d || isNaN(d.getTime())) return false;
@@ -94,6 +94,11 @@ const ProjectEngine = {
     };
 
     const dateStr = this.formatDate(d);
+
+    // Feriados pessoais do recurso
+    if (customCal && Array.isArray(customCal.holidays) && customCal.holidays.includes(dateStr)) {
+      return true;
+    }
 
     // Feriados customizados pelo usuário
     if (calSettings.customHolidays && calSettings.customHolidays.includes(dateStr)) {
@@ -113,45 +118,47 @@ const ProjectEngine = {
     return false;
   },
 
-  isWorkDay(date) {
+  isWorkDay(date, customCal = null) {
     if (!date) return false;
     const d = (date instanceof Date) ? date : this.parseDate(date);
     if (!d || isNaN(d.getTime())) return false;
 
     const calSettings = (window.State && window.State.project && window.State.project.calendarSettings) || {};
-    const activeWorkDays = calSettings.workDays || this.workDays;
+    const activeWorkDays = (customCal && Array.isArray(customCal.workDays) && customCal.workDays.length)
+      ? customCal.workDays
+      : (calSettings.workDays || this.workDays);
     const day = d.getDay();
 
     if (!activeWorkDays.includes(day)) return false;
-    if (this.isHoliday(d)) return false;
+    if (this.isHoliday(d, customCal)) return false;
 
     return true;
   },
 
-  getNextWorkDay(date) {
+  getNextWorkDay(date, customCal = null) {
     const d = new Date(date);
-    while (!this.isWorkDay(d)) {
+    while (!this.isWorkDay(d, customCal)) {
       d.setDate(d.getDate() + 1);
     }
     return d;
   },
 
-  getPrevWorkDay(date) {
+  getPrevWorkDay(date, customCal = null) {
     const d = new Date(date);
-    while (!this.isWorkDay(d)) {
+    while (!this.isWorkDay(d, customCal)) {
       d.setDate(d.getDate() - 1);
     }
     return d;
   },
 
-  addWorkDays(startDateStr, days) {
+  addWorkDays(startDateStr, days, customCal = null) {
     if (days <= 0) return startDateStr;
     let d = this.parseDate(startDateStr);
-    d = this.getNextWorkDay(d);
+    d = this.getNextWorkDay(d, customCal);
     let added = 0;
     while (added < days - 1) {
       d.setDate(d.getDate() + 1);
-      if (this.isWorkDay(d)) {
+      if (this.isWorkDay(d, customCal)) {
         added++;
       }
     }
@@ -212,9 +219,14 @@ const ProjectEngine = {
           }
         }
       });
-      // Garante que o fim da tarefa folha seja consistente com início e duração
+      // Garante que o fim da tarefa folha seja consistente com início e duração (considerando calendário do recurso principal)
+      let taskCal = null;
+      if (t.resourceIds && t.resourceIds.length && Array.isArray(projectData.resources)) {
+        const primaryRes = projectData.resources.find(r => r.id === t.resourceIds[0]);
+        if (primaryRes && primaryRes.calendar) taskCal = primaryRes.calendar;
+      }
       if (t.start && t.duration !== undefined && (!t.end || t.isSummary === false)) {
-        t.end = this.addWorkDays(t.start, Math.max(1, t.duration || 1));
+        t.end = this.addWorkDays(t.start, Math.max(1, t.duration || 1), taskCal);
       }
     });
 

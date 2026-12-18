@@ -116,6 +116,8 @@ $assetVersion = time();
       margin-top: auto;
     }
   </style>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=20261120-2">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261120-2">
 </head>
 <body>
 

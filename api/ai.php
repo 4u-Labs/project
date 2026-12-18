@@ -8,9 +8,11 @@
  */
 
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
+$_fouruOrigin = $_SERVER['HTTP_ORIGIN'] ?? ''; if ($_fouruOrigin !== '' && (in_array($_fouruOrigin, ['https://4u.ia.br','https://www.4u.ia.br'], true) || str_starts_with($_fouruOrigin, 'chrome-extension://') || str_starts_with($_fouruOrigin, 'http://localhost') || str_starts_with($_fouruOrigin, 'http://127.0.0.1'))) { header('Access-Control-Allow-Origin: ' . $_fouruOrigin); header('Vary: Origin'); }
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
+
+require_once __DIR__ . '/../../api/groq_helper.php';
 
 if (php_sapi_name() !== 'cli') {
     if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -23,6 +25,7 @@ if (php_sapi_name() !== 'cli') {
         echo json_encode(['error' => 'Método não permitido. Utilize POST.']);
         exit;
     }
+    office_groq_rate_limit(30);
 }
 
 if (php_sapi_name() !== 'cli' || basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
@@ -35,17 +38,23 @@ if (php_sapi_name() !== 'cli' || basename(__FILE__) === basename($_SERVER['SCRIP
         exit;
     }
 
-    // Configuração da Chave da OpenAI (Carregamento seguro de .env ou chave do usuário)
-    $serverKey = get_project_env_key();
-    $apiKey = !empty($data['userApiKey']) ? trim($data['userApiKey']) : $serverKey;
-
-    if (empty($apiKey)) {
-        throw new Exception('Chave da OpenAI não configurada no servidor. Configure no arquivo .env ou informe sua chave.');
-    }
-
-    $action = $data['action'];
-
     try {
+        // Configuração da Chave da OpenAI (Carregamento seguro de .env ou chave do usuário)
+        $serverKey = get_project_env_key();
+        $apiKey = !empty($data['userApiKey']) ? trim($data['userApiKey']) : $serverKey;
+
+        if (empty($apiKey)) {
+            http_response_code(422);
+            echo json_encode([
+                'error' => 'Chave da OpenAI não configurada no servidor.',
+                'code' => 'missing_api_key',
+                'fallbackSuggested' => true
+            ]);
+            exit;
+        }
+
+        $action = $data['action'];
+
         switch ($action) {
             case 'generate':
                 handleGenerateProject($data, $apiKey);
@@ -68,86 +77,44 @@ if (php_sapi_name() !== 'cli' || basename(__FILE__) === basename($_SERVER['SCRIP
                 echo json_encode(['error' => 'Ação desconhecida: ' . htmlspecialchars($action)]);
                 break;
         }
-    } catch (Exception $e) {
-        http_response_code(500);
-        echo json_encode(['error' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        $msg = $e->getMessage();
+        // Usa 422 para erros de cota/faturamento/validacao de IA, evitando interceptacao HTML error_page 500 do Nginx
+        $isUpstreamQuota = stripos($msg, 'credits remaining') !== false
+            || stripos($msg, 'quota') !== false
+            || stripos($msg, 'billing') !== false
+            || stripos($msg, 'OpenAI API Error') !== false
+            || stripos($msg, 'Por favor') !== false
+            || stripos($msg, 'Nenhuma tarefa') !== false;
+        http_response_code($isUpstreamQuota ? 422 : 400);
+        echo json_encode([
+            'error' => $msg,
+            'code' => $isUpstreamQuota ? 'upstream_ai_unavailable' : 'ai_request_failed',
+            'fallbackSuggested' => true
+        ]);
     }
 }
 
 /**
- * Função para carregar chave da OpenAI do ambiente ou arquivo .env local
+ * Carrega a chave da Groq Cloud (office_groq.env)
  */
 function get_project_env_key() {
-    $cfgPath = __DIR__ . '/config.php';
-    if (file_exists($cfgPath)) {
-        require_once $cfgPath;
-        if (defined('OPENAI_API_KEY') && !empty(OPENAI_API_KEY)) return OPENAI_API_KEY;
-    }
-    $envPath = __DIR__ . '/../.env';
-    if (file_exists($envPath)) {
-        $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        foreach ($lines as $line) {
-            if (strpos($line, '=') !== false && strpos($line, '#') !== 0) {
-                list($name, $value) = explode('=', $line, 2);
-                $value = trim($value, " \t\n\r\0\x0B\"'");
-                if (trim($name) === 'OPENAI_API_KEY') return $value;
-            }
-        }
-    }
-    $vpilotConfig = '/home/fabiano/public_html/app/voicepilot/api/config.php';
-    if (file_exists($vpilotConfig)) {
-        $cnt = file_get_contents($vpilotConfig);
-        if (preg_match("/define\('OPENAI_API_KEY',\s*'([^']+)'\)/", $cnt, $m)) {
-            return $m[1];
-        }
-    }
-    return getenv('OPENAI_API_KEY') ?: '';
+    return office_get_groq_key();
 }
 
 /**
- * Função para chamada cURL à API OpenAI
+ * Chamada cURL à API Groq Cloud
  */
 function callOpenAiChat($apiKey, $systemPrompt, $userPrompt, $jsonMode = true, $temperature = 0.3) {
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, 'https://api.openai.com/v1/chat/completions');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Content-Type: application/json',
-        'Authorization: Bearer ' . $apiKey
-    ]);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-
-    $payload = [
-        'model' => 'gpt-4o-mini',
-        'messages' => [
+    return office_groq_chat(
+        [
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userPrompt]
         ],
-        'temperature' => $temperature
-    ];
-
-    if ($jsonMode) {
-        $payload['response_format'] = ['type' => 'json_object'];
-    }
-
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-    $response = curl_exec($ch);
-
-    if (curl_errno($ch)) {
-        $err = curl_error($ch);
-        curl_close($ch);
-        throw new Exception('Erro de conexão com o motor de IA: ' . $err);
-    }
-    curl_close($ch);
-
-    $result = json_decode($response, true);
-    if (isset($result['error'])) {
-        throw new Exception('OpenAI API Error: ' . ($result['error']['message'] ?? 'Desconhecido'));
-    }
-
-    $content = $result['choices'][0]['message']['content'] ?? '';
-    return $content;
+        (bool) $jsonMode,
+        (float) $temperature,
+        3500
+    );
 }
 
 /**

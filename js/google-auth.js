@@ -276,43 +276,12 @@ const GoogleAuth = {
         return this.ADMIN_EMAILS.includes(this.currentUser.email.toLowerCase().trim());
     },
 
-    hasCredits(cost = 1) {
-        if (this.isAdmin()) return true;
-        return this.credits >= cost;
+    hasCredits() {
+        return true;
     },
 
-    async consumeCredit(cost = 1, tool = 'ProjectClone') {
-        if (this.isAdmin()) {
-            this.updateCreditsBadge();
-            return true;
-        }
-
-        try {
-            const res = await fetch('api/credits.php', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${this.token}`
-                },
-                body: JSON.stringify({ cost, tool })
-            });
-
-            const data = await res.json();
-            if (data.success) {
-                this.credits = data.credits_remaining;
-                localStorage.setItem(this.STORAGE_CREDITS, String(this.credits));
-                this.updateCreditsBadge();
-                return true;
-            } else {
-                this.openCreditsModal('insufficient');
-                return false;
-            }
-        } catch (e) {
-            this.credits = Math.max(0, this.credits - cost);
-            localStorage.setItem(this.STORAGE_CREDITS, String(this.credits));
-            this.updateCreditsBadge();
-            return true;
-        }
+    async consumeCredit() {
+        return true;
     },
 
     // 7. RENDERIZADOR SEGURO DE AVATAR (NUNCA exibe ícone 4U distorcido)
@@ -336,15 +305,21 @@ const GoogleAuth = {
 
         if (!this.isLoggedIn()) {
             container.innerHTML = `
-                <button type="button" onclick="GoogleAuth.signIn()" class="btn-google-login" style="display:inline-flex; align-items:center; gap:7px; padding:5px 14px; height:30px; box-sizing:border-box; background:#ffffff; color:#1f2937; font-size:0.82rem; font-weight:700; border-radius:20px; border:1px solid rgba(255,255,255,0.6); box-shadow:0 1px 4px rgba(0,0,0,0.18); cursor:pointer; white-space:nowrap; text-decoration:none; font-family:inherit; line-height:1.2;" title="${isEn ? 'Sign in with Google to sync 4U AI credits' : 'Entrar com Conta Google e sincronizar créditos de IA'}">
-                    <svg viewBox="0 0 24 24" width="16" height="16" class="google-svg" style="width:16px; height:16px; flex-shrink:0; display:block;">
-                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-                    </svg>
-                    <span>${isEn ? 'Sign in with Google' : 'Entrar com Google'}</span>
-                </button>
+                <div style="display:inline-flex; align-items:center; gap:6px;">
+                    <button type="button" onclick="GoogleAuth.openCreditsModal('support')" class="btn-credits-badge" style="display:inline-flex; align-items:center; gap:5px; padding:4px 12px; height:30px; box-sizing:border-box; background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.5); color:#fef08a; font-size:0.8rem; font-weight:800; border-radius:20px; cursor:pointer; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.15); font-family:inherit; line-height:1.2;" title="${isEn ? '100% Free — Support / Donate' : '100% Gratuito — Apoiar / Doar'}">
+                        <span>☕</span>
+                        <span>${isEn ? 'Support' : 'Apoiar'}</span>
+                    </button>
+                    <button type="button" onclick="GoogleAuth.signIn()" class="btn-google-login" style="display:inline-flex; align-items:center; gap:7px; padding:5px 14px; height:30px; box-sizing:border-box; background:#ffffff; color:#1f2937; font-size:0.82rem; font-weight:700; border-radius:20px; border:1px solid rgba(255,255,255,0.6); box-shadow:0 1px 4px rgba(0,0,0,0.18); cursor:pointer; white-space:nowrap; text-decoration:none; font-family:inherit; line-height:1.2;" title="${isEn ? 'Sign in with Google' : 'Entrar com Conta Google'}">
+                        <svg viewBox="0 0 24 24" width="16" height="16" class="google-svg" style="width:16px; height:16px; flex-shrink:0; display:block;">
+                            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                        </svg>
+                        <span>${isEn ? 'Sign in with Google' : 'Entrar com Google'}</span>
+                    </button>
+                </div>
             `;
         } else {
             const avatar = this.currentUser.picture || '';
@@ -354,12 +329,10 @@ const GoogleAuth = {
 
             container.innerHTML = `
                 <div class="google-auth-user-wrap" style="position:relative; display:flex; align-items:center; gap:6px;">
-                    <!-- Badge Unificado de Créditos IA -->
-                    <button type="button" onclick="GoogleAuth.openCreditsModal('balance')" class="btn-credits-badge" style="display:inline-flex; align-items:center; gap:5px; padding:4px 12px; height:30px; box-sizing:border-box; background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.5); color:#fef08a; font-size:0.8rem; font-weight:800; border-radius:20px; cursor:pointer; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.15); font-family:inherit; line-height:1.2;" title="${isEn ? 'Your credits balance (Click to manage)' : 'Seus créditos de IA (Clique para ver saldo)'}">
-                        <span class="credits-gem" style="font-size:0.85rem; line-height:1;">💎</span>
-                        <span id="creditsCountDisplay" class="credits-num">${creditsText}</span>
-                        ${!isAdmin ? `<span class="credits-lbl" style="font-size:0.68rem; text-transform:uppercase; font-weight:700; opacity:0.9;">${isEn ? 'cr' : 'créd'}</span>` : ''}
-                        ${!isAdmin ? `<span style="display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; background:rgba(245,158,11,0.4); color:#fff; font-size:10px; font-weight:900; line-height:1; margin-left:2px;" title="${isEn ? 'Buy AI Credits' : 'Adquirir créditos'}">+</span>` : ''}
+                    <!-- Botão Apoiar / Doar -->
+                    <button type="button" onclick="GoogleAuth.openCreditsModal('support')" class="btn-credits-badge" style="display:inline-flex; align-items:center; gap:5px; padding:4px 12px; height:30px; box-sizing:border-box; background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.5); color:#fef08a; font-size:0.8rem; font-weight:800; border-radius:20px; cursor:pointer; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.15); font-family:inherit; line-height:1.2;" title="${isEn ? '100% Free — Support / Donate' : '100% Gratuito — Apoiar / Doar'}">
+                        <span class="credits-gem" style="font-size:0.85rem; line-height:1;">☕</span>
+                        <span id="creditsCountDisplay" class="credits-num">${isEn ? 'Support' : 'Apoiar'}</span>
                     </button>
 
                     <!-- Botão Perfil Usuário -->
@@ -384,13 +357,12 @@ const GoogleAuth = {
 
                         <div class="user-dropdown-body">
                             <div class="user-balance-row">
-                                <span class="balance-lbl">${isEn ? 'AI Credits:' : 'Saldo de Créditos:'}</span>
-                                <span class="balance-val">💎 ${isAdmin ? '∞ VIP' : `${this.credits} ${isEn ? 'credits' : 'créditos'}`}</span>
+                                <span class="balance-lbl">${isEn ? 'Free AI:' : 'IA Gratuita:'}</span>
+                                <span class="balance-val">⚡ Local + ☁️ Groq</span>
                             </div>
-                            ${!isAdmin ? `
-                            <button type="button" onclick="GoogleAuth.openCreditsModal('buy'); GoogleAuth.closeUserDropdown();" class="user-menu-item highlight">
-                                <span>⚡ ${isEn ? 'Buy / Recharge Credits' : 'Comprar / Recarregar Créditos'}</span>
-                            </button>` : ''}
+                            <button type="button" onclick="GoogleAuth.openCreditsModal('support'); GoogleAuth.closeUserDropdown();" class="user-menu-item highlight">
+                                <span>☕ ${isEn ? 'Support / Donate (Optional)' : 'Apoiar / Doar (Opcional)'}</span>
+                            </button>
                             <a href="../index.php" class="user-menu-item">
                                 <i class="fa-solid fa-th-large"></i>
                                 <span>${isEn ? 'OfficeClone Suite' : 'Suíte OfficeClone'}</span>
@@ -529,29 +501,29 @@ const GoogleAuth = {
                 
                 <!-- Cabeçalho -->
                 <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
-                    <div style="width:44px; height:44px; border-radius:12px; background:${isInsuf ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.15)'}; color:${isInsuf ? '#dc2626' : '#d97706'}; display:flex; align-items:center; justify-content:center; font-size:1.4rem; flex-shrink:0;">
-                        ${isInsuf ? '⚠️' : '💎'}
+                    <div style="width:44px; height:44px; border-radius:12px; background:rgba(245, 158, 11, 0.15); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:1.4rem; flex-shrink:0;">
+                        ☕
                     </div>
                     <div style="overflow:hidden;">
                         <h3 style="font-size:1.1rem; font-weight:800; color:#111827; margin:0; line-height:1.2;">
-                            ${isInsuf ? (isEn ? 'Insufficient AI Credits' : 'Créditos de IA Insuficientes') : (isEn ? 'Recharge AI Credits' : 'Recarregar Créditos de IA')}
+                            ${isEn ? 'Support / Donate — OfficeClone' : 'Apoiar / Doar — OfficeClone'}
                         </h3>
-                        <span style="display:inline-block; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.04em; color:#0284c7; font-weight:800; background:rgba(2, 132, 199, 0.1); padding:2px 7px; border-radius:4px; margin-top:3px;">
-                            ${isEn ? 'Unified 4U Ecosystem' : 'Ecossistema Unificado 4U'}
+                        <span style="display:inline-block; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.04em; color:#059669; font-weight:800; background:rgba(16, 185, 129, 0.12); padding:2px 7px; border-radius:4px; margin-top:3px;">
+                            ${isEn ? '100% Free • Voluntary Support' : '100% Gratuito • Apoio Voluntário'}
                         </span>
                     </div>
                 </div>
 
                 <p style="font-size:0.78rem; color:#6b7280; line-height:1.45; margin:0 0 12px 0;">
-                    ${isEn 
-                        ? 'Your AI credits are shared across <strong>ProjectClone, WordClone, ExcelClone, FreePDF, KeepAi</strong> and all 4U tools.' 
-                        : 'Seus créditos são integrados e válidos no <strong>ProjectClone, WordClone, ExcelClone, FreePDF, KeepAi</strong> e todo o ecossistema 4U.'}
+                    ${isEn
+                        ? 'All OfficeClone editors and both AI engines (<strong>Fast Local AI</strong> &amp; <strong>Groq Cloud</strong>) are <strong>100% free</strong> with no credits required. If this suite helps you, consider supporting the project:'
+                        : 'Todos os editores do OfficeClone e as duas IAs (<strong>IA Local Rápida</strong> e <strong>Groq Cloud</strong>) são <strong>100% gratuitos</strong>, sem créditos e sem assinatura. Se esta ferramenta te ajuda, considere apoiar o projeto:'}
                 </p>
 
-                <!-- Saldo Atual -->
-                <div style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between;">
-                    <span style="font-size:0.8rem; color:#4b5563; font-weight:600;">${isEn ? 'Current Balance:' : 'Seu Saldo Atual:'}</span>
-                    <span style="font-size:0.95rem; font-weight:800; color:#d97706;">💎 ${creditsText} ${isEn ? 'credits' : 'créditos'}</span>
+                <!-- Status Gratuidade -->
+                <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between;">
+                    <span style="font-size:0.8rem; color:#065f46; font-weight:600;">${isEn ? 'Active Free AI Engines:' : 'IAs Gratuitas Ativas:'}</span>
+                    <span style="font-size:0.85rem; font-weight:800; color:#059669;">⚡ Local + ☁️ Groq Cloud</span>
                 </div>
 
                 <!-- Abas de Pagamento (PIX vs PayPal) -->
@@ -577,7 +549,7 @@ const GoogleAuth = {
                     <div style="margin-top:10px;">
                         <button type="button" id="btn-gerar-pix" onclick="GoogleAuth.generatePix()" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; padding:11px 16px; background:linear-gradient(135deg, #107c41, #059669); color:#ffffff; border-radius:10px; font-size:0.88rem; font-weight:800; border:none; cursor:pointer; box-shadow:0 3px 8px rgba(16,124,65,0.3); transition:all 0.2s;">
                             <span>⚡</span>
-                            <span id="btnGerarPixText">${isEn ? `Generate PIX QR Code (${this.PACKAGES[this.selectedPackage].brl})` : `Gerar QR Code PIX (${this.PACKAGES[this.selectedPackage].brl})`}</span>
+                            <span id="btnGerarPixText">${isEn ? `Support via PIX (${this.PACKAGES[this.selectedPackage].brl})` : `Apoiar via PIX (${this.PACKAGES[this.selectedPackage].brl})`}</span>
                         </button>
                     </div>
                 </div>
@@ -589,7 +561,7 @@ const GoogleAuth = {
 
                 <!-- Aviso de Gratuidade -->
                 <div style="margin-top:12px; font-size:0.72rem; color:#4b5563; text-align:center; line-height:1.4; background:#eff6ff; padding:8px 12px; border-radius:8px; border:1px solid #bfdbfe;">
-                    💎 <strong>${isEn ? '100% Free:' : '100% Gratuito:'}</strong> ${isEn ? 'Managing project schedules, charts and saving are 100% free and unlimited. Credits are only needed for AI generation.' : 'A gestão do cronograma, tabelas e salvamento de projetos são totalmente gratuitos. Os créditos são necessários apenas para a Inteligência Artificial.'}
+                    ✨ <strong>${isEn ? '100% Free:' : '100% Gratuito:'}</strong> ${isEn ? 'All tools, schedules and both AI engines (Fast Local + Groq Cloud) are completely free with no credits needed. Your support is optional!' : 'Todas as ferramentas, cronogramas e as duas IAs (Local Rápida + Groq Cloud) são totalmente gratuitos, sem precisar de créditos. Sua contribuição é 100% opcional!'}
                 </div>
 
                 <!-- Doação Voluntária PayPal -->
@@ -656,7 +628,7 @@ const GoogleAuth = {
             const priceEl = document.getElementById(`pkgPriceDisplay-${idx}`);
             const unitEl = document.getElementById(`pkgUnitDisplay-${idx}`);
             if (priceEl) priceEl.textContent = isPix ? pkg.brl : pkg.usd;
-            if (unitEl) unitEl.textContent = isPix ? `(${pkg.unitBrl})` : `(${pkg.unitUsd})`;
+            if (unitEl) unitEl.textContent = this.getLang() === 'en' ? 'Voluntary' : 'Opcional';
         });
 
         this.updateGeneratePixButtonText();
@@ -695,20 +667,22 @@ const GoogleAuth = {
         if (btnText && this.PACKAGES[this.selectedPackage]) {
             const isEn = this.getLang() === 'en';
             const price = this.PACKAGES[this.selectedPackage].brl;
-            btnText.textContent = isEn ? `Generate PIX QR Code (${price})` : `Gerar QR Code PIX (${price})`;
+            btnText.textContent = isEn ? `Support via PIX (${price})` : `Apoiar via PIX (${price})`;
         }
     },
 
     renderPackageCardsHtml() {
         const isEn = this.getLang() === 'en';
         const isPix = this.rechargeMethod === 'pix';
+        const tierNames = isEn
+            ? ['☕ Coffee', '⭐ Supporter', '🚀 Sponsor']
+            : ['☕ Café', '⭐ Apoiador', '🚀 Patrocinador'];
 
         return this.PACKAGES.map((pkg, idx) => {
             const isSel = (idx === this.selectedPackage);
             const badge = isEn ? pkg.badgeEn : pkg.badgePt;
             const badgeColor = idx === 1 ? 'background:#f59e0b; color:#000;' : 'background:#107c41; color:#fff;';
             const price = isPix ? pkg.brl : pkg.usd;
-            const unit = isPix ? `(${pkg.unitBrl})` : `(${pkg.unitUsd})`;
 
             return `
                 <div id="pkgCard-${idx}" onclick="GoogleAuth.selectRechargePackage(${idx})" style="position:relative; padding:12px 6px; text-align:center; border-radius:10px; cursor:pointer; transition:all 0.2s; border:${isSel ? '2px solid #f59e0b' : '1px solid #e5e7eb'}; background:${isSel ? '#fffbeb' : '#ffffff'}; box-shadow:${isSel ? '0 2px 8px rgba(245,158,11,0.2)' : 'none'};">
@@ -717,17 +691,14 @@ const GoogleAuth = {
                             ${badge}
                         </span>
                     ` : ''}
-                    <div style="font-size:1.15rem; font-weight:800; color:#d97706; line-height:1.2;">
-                        💎 ${pkg.credits}
+                    <div style="font-size:0.86rem; font-weight:800; color:#d97706; line-height:1.25;">
+                        ${tierNames[idx] || '☕ Apoio'}
                     </div>
-                    <div style="font-size:0.68rem; color:#6b7280; font-weight:600; text-transform:uppercase; margin-top:2px;">
-                        ${isEn ? 'credits' : 'créditos'}
-                    </div>
-                    <div id="pkgPriceDisplay-${idx}" style="font-size:0.85rem; font-weight:800; color:#111827; margin-top:4px;">
+                    <div id="pkgPriceDisplay-${idx}" style="font-size:0.95rem; font-weight:800; color:#111827; margin-top:6px;">
                         ${price}
                     </div>
-                    <div id="pkgUnitDisplay-${idx}" style="font-size:0.62rem; color:#6b7280; margin-top:1px;">
-                        ${unit}
+                    <div id="pkgUnitDisplay-${idx}" style="font-size:0.62rem; color:#6b7280; margin-top:2px;">
+                        ${isEn ? 'Voluntary' : 'Opcional'}
                     </div>
                 </div>
             `;

@@ -22,6 +22,15 @@ const App = {
     if (window.CloudShare) window.CloudShare.init();
     if (window.GoogleAuth) window.GoogleAuth.init();
     if (window.AIAssistant) window.AIAssistant.init();
+    if (window.ProjectPro) window.ProjectPro.init();
+    if (window.OfficeCloud && typeof OfficeCloud.autoLoadFromUrl === 'function') {
+      OfficeCloud.autoLoadFromUrl('project', (doc) => {
+        if (doc && doc.data && window.State) {
+          if (window.ProjectPro) ProjectPro.cloudDocId = doc.id;
+          State.loadProject(doc.data, true);
+        }
+      });
+    }
 
     // 3. Vincular Eventos Globais, Menus e Modais
     this.bindRibbon();
@@ -222,6 +231,18 @@ const App = {
         State.recalculateAndSave();
         this.showToast('Cronograma recalculado.');
         break;
+      case 'multiBaseline':
+        if (window.ProjectPro) ProjectPro.openBaselinesModal();
+        break;
+      case 'resourceCalendars':
+        if (window.ProjectPro) ProjectPro.openResourceCalendarsModal();
+        break;
+      case 'posterPrint':
+        if (window.ProjectPro) ProjectPro.openPosterPrintModal();
+        break;
+      case 'openCloud':
+        if (window.ProjectPro) ProjectPro.openCloudManager();
+        break;
 
       // Equipe & Nivelamento
       case 'levelResources':
@@ -284,6 +305,7 @@ const App = {
     const calendarView = document.getElementById('calendarContainer');
     const curvaSView = document.getElementById('curvaSContainer');
     const portfolioView = document.getElementById('portfolioContainer');
+    const pertView = document.getElementById('pertContainer');
 
     splitView.style.display = 'none';
     kanbanView.style.display = 'none';
@@ -292,6 +314,7 @@ const App = {
     calendarView.style.display = 'none';
     if (curvaSView) curvaSView.style.display = 'none';
     if (portfolioView) portfolioView.style.display = 'none';
+    if (pertView) pertView.style.display = 'none';
 
     if (viewName === 'gantt') {
       splitView.style.display = 'flex';
@@ -318,6 +341,11 @@ const App = {
       if (portfolioView) {
         portfolioView.style.display = 'block';
         if (window.PortfolioManager) PortfolioManager.render();
+      }
+    } else if (viewName === 'pert') {
+      if (pertView) {
+        pertView.style.display = 'block';
+        if (window.ProjectPro) ProjectPro.renderPert();
       }
     }
   },

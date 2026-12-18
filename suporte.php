@@ -2,44 +2,12 @@
 header("Cache-Control: no-cache, no-store, must-revalidate");
 $assetVersion = time();
 $msgSent = false;
-$msgError = false;
-
+$msgError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nome = trim($_POST['nome'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $assunto = trim($_POST['assunto'] ?? 'Suporte - ProjectClone');
-    $mensagem = trim($_POST['mensagem'] ?? '');
-
-    if (!empty($nome) && !empty($email) && !empty($mensagem)) {
-        $logDir = __DIR__ . '/uploads';
-        if (!is_dir($logDir)) {
-            @mkdir($logDir, 0755, true);
-        }
-        $logFile = $logDir . '/messages_log.json';
-        $logs = [];
-        if (file_exists($logFile)) {
-            $logs = json_decode(file_get_contents($logFile), true) ?: [];
-        }
-        $logs[] = [
-            'timestamp' => date('Y-m-d H:i:s'),
-            'nome' => $nome,
-            'email' => $email,
-            'assunto' => $assunto,
-            'mensagem' => $mensagem,
-            'ip' => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'
-        ];
-        file_put_contents($logFile, json_encode($logs, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-
-        $to = 'contato@4u.ia.br';
-        $subject = 'Suporte ProjectClone: ' . $assunto;
-        $body = "Nome: $nome\nE-mail: $email\nData: " . date('d/m/Y H:i:s') . "\nAssunto: $assunto\n\nMensagem:\n$mensagem";
-        $headers = "From: contato@4u.ia.br\r\nReply-To: $email\r\nX-Mailer: PHP/" . phpversion();
-
-        @mail($to, $subject, $body, $headers);
-        $msgSent = true;
-    } else {
-        $msgError = true;
-    }
+    require_once dirname(__DIR__, 3) . '/contact-service.php';
+    $contactRes = contact_4u_handle_legacy_post('4U Project', $_POST, $_SERVER, false);
+    $msgSent = $contactRes['ok'];
+    if (!$msgSent) $msgError = $contactRes['message'];
 }
 ?>
 <!DOCTYPE html>
@@ -235,6 +203,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       margin-top: auto;
     }
   </style>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=20261120-2">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261120-2">
 </head>
 <body>
 
@@ -302,7 +272,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
       <?php endif; ?>
 
-      <form method="POST" action="suporte.php">
+      <form data-4u-contact-form="4U Project" method="POST" action="suporte.php">
         <div class="form-group">
           <label class="form-label">Seu Nome</label>
           <input type="text" name="nome" class="form-input" placeholder="Ex: Ana Souza" required>
@@ -334,5 +304,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     &copy; <?php echo date('Y'); ?> 4U.IA.BR &bull; ProjectClone &bull; Atendimento e Suporte.
   </footer>
 
+  <script src="/assets/4u-contact.js?v=1" defer></script>
 </body>
 </html>

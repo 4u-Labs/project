@@ -1,5 +1,5 @@
 // Service Worker para ProjectClone - Suporte Offline Completo
-const CACHE_NAME = 'projectclone-v1.3';
+const CACHE_NAME = 'projectclone-v2.0';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -19,6 +19,7 @@ const ASSETS_TO_CACHE = [
   './js/curva-s-eva.js',
   './js/io-msproject.js',
   './js/templates.js',
+  './js/local-ai-engine.js',
   './js/ai-assistant.js',
   './js/app.js'
 ];

@@ -14,9 +14,8 @@ $assetVer = time();
 
   <!-- PWA & Ícones -->
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=20261120-2">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261120-2">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -48,6 +47,7 @@ $assetVer = time();
       <button class="btn-header-icon" data-action="undo" title="Desfazer (Ctrl+Z)">↩</button>
       <button class="btn-header-icon" data-action="redo" title="Refazer (Ctrl+Y)">↪</button>
       <button class="btn-header-icon" data-action="saveProject" title="Salvar Projeto (Ctrl+S)">💾</button>
+      <button class="btn-header-icon" data-action="openCloud" title="OfficeCloud (Nuvem)">☁️</button>
       <button class="btn-header-share" data-action="openShare" title="Compartilhar cronograma em nuvem via link público ou colaborativo">
         <svg class="share-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
@@ -107,6 +107,9 @@ $assetVer = time();
         </button>
         <button class="view-tab-btn" data-view="portfolio">
           <span>📁</span> <span data-i18n="viewPortfolio">Portfólio</span>
+        </button>
+        <button class="view-tab-btn" data-view="pert">
+          <span>🕸️</span> <span>Rede PERT</span>
         </button>
       </div>
     </div>
@@ -323,9 +326,21 @@ $assetVer = time();
             <span class="r-icon">📌</span>
             <span class="r-text" data-i18n="actSaveBaseline">Salvar Linha de Base</span>
           </button>
+          <button class="ribbon-btn" data-action="multiBaseline">
+            <span class="r-icon">🗂️</span>
+            <span class="r-text">Baselines 1–10</span>
+          </button>
           <button class="ribbon-btn" data-action="calendarSettings">
             <span class="r-icon">📅</span>
             <span class="r-text">Feriados & Dias</span>
+          </button>
+          <button class="ribbon-btn" data-action="resourceCalendars">
+            <span class="r-icon">🗓️</span>
+            <span class="r-text">Cal. Recursos</span>
+          </button>
+          <button class="ribbon-btn" data-action="posterPrint">
+            <span class="r-icon">🖨️</span>
+            <span class="r-text">Imprimir Pôster</span>
           </button>
           <button class="ribbon-btn" data-action="projectInfo">
             <span class="r-icon">⚙️</span>
@@ -400,6 +415,9 @@ $assetVer = time();
 
     <!-- Visualização 7: Portfólio & Gerenciamento Multi-Projetos -->
     <div class="portfolio-view-container" id="portfolioContainer" style="display: none;"></div>
+
+    <!-- Visualização 8: Diagrama de Rede PERT / CPM -->
+    <div class="pert-view-container" id="pertContainer" style="display: none; width: 100%; height: 100%; overflow: hidden;"></div>
   </main>
 
   <!-- Inputs Ocultos de Arquivo -->
@@ -619,6 +637,14 @@ $assetVer = time();
           <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 6px;">
             Descreva o objetivo do projeto em linguagem natural. A IA criará a EAP completa com fases, subtarefas, durações, predecessoras lógicas e equipe recomendada.
           </p>
+
+          <div class="ai-engine-box">
+            <div class="ai-engine-header">
+              <span class="ai-free-pill" data-ai-pill>✅ IA Local 100% Gratuita</span>
+              <select id="aiEngineSelect" class="ai-engine-select" aria-label="Motor de Inteligência Artificial"></select>
+            </div>
+            <div id="aiEngineHint" class="ai-engine-hint">100% gratuito e offline: roda na hora no seu computador sem API, sem login e sem limites.</div>
+          </div>
 
           <!-- Sugestões Rápidas -->
           <div class="ai-chips-box">
@@ -919,7 +945,10 @@ $assetVer = time();
   <script src="js/calendar-view.js?v=<?= $assetVer ?>"></script>
   <script src="js/curva-s-eva.js?v=<?= $assetVer ?>"></script>
   <script src="js/io-msproject.js?v=<?= $assetVer ?>"></script>
+  <script src="js/local-ai-engine.js?v=<?= $assetVer ?>"></script>
   <script src="js/ai-assistant.js?v=<?= $assetVer ?>"></script>
+  <script src="../js/office-cloud.js?v=<?= $assetVer ?>"></script>
+  <script src="js/project-pro.js?v=<?= $assetVer ?>"></script>
   <script src="js/app.js?v=<?= $assetVer ?>"></script>
 </body>
 </html>
